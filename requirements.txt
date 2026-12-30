@@ -1,0 +1,21 @@
+# 豆芽SDR套件（桌面版）Python 依赖
+# Python 3.10 及以上
+
+numpy>=1.24,<3
+scipy>=1.10
+matplotlib>=3.7
+pillow>=10.0            # 地图瓦片解码、图标与图像导出
+
+# 音频输出（可选但强烈建议）：缺失时程序自动降级为静音运行
+sounddevice>=0.4.6; sys_platform != "emscripten"
+
+# SDR 硬件驱动（可选）：按需安装，未安装时使用内置模拟设备
+pyrtlsdr>=0.3.0
+SoapySDR>=0.8
+
+# 本地语音识别（可选）：未安装时语音识别页显示不可用提示
+openai-whisper>=20231117
+torch>=2.0
+
+# 打包与测试（开发环境）
+pyinstaller>=6.0

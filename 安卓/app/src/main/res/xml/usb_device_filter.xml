@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 支持的 SDR 设备 USB 过滤器：与桌面版 device_scanner.DEVICE_DB 保持一致 -->
+<resources>
+    <!-- RTL-SDR -->
+    <usb-device vendor-id="3034" product-id="10296" />
+    <usb-device vendor-id="3034" product-id="10290" />
+    <!-- Airspy -->
+    <usb-device vendor-id="7504" product-id="24737" />
+    <usb-device vendor-id="7504" product-id="24768" />
+    <!-- HackRF -->
+    <usb-device vendor-id="7504" product-id="24713" />
+    <!-- SDRplay -->
+    <usb-device vendor-id="7671" product-id="9472" />
+    <usb-device vendor-id="7671" product-id="12288" />
+    <!-- LimeSDR -->
+    <usb-device vendor-id="1027" product-id="24840" />
+    <!-- ADALM-Pluto -->
+    <usb-device vendor-id="1110" product-id="46707" />
+    <!-- bladeRF -->
+    <usb-device vendor-id="11504" product-id="21072" />
+    <!-- Funcube Dongle -->
+    <usb-device vendor-id="1240" product-id="64305" />
+</resources>

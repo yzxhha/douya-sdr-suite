@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 豆芽 SDR 套件（安卓版）——简体中文资源（默认语言） -->
+<resources>
+    <string name="app_name">豆芽SDR套件</string>
+
+    <string name="tab_spectrum">频谱</string>
+    <string name="tab_waterfall">瀑布</string>
+    <string name="tab_demod">解调</string>
+    <string name="tab_decoder">解码</string>
+    <string name="tab_settings">设置</string>
+
+    <string name="label_frequency_mhz">频率（MHz）</string>
+    <string name="label_level_dbm">电平（dBm）</string>
+    <string name="label_speed">速度</string>
+    <string name="label_depth">深度</string>
+    <string name="label_mode">模式</string>
+    <string name="label_agc">自动增益</string>
+    <string name="label_noise_reduction">降噪</string>
+    <string name="label_search">搜索</string>
+
+    <string name="btn_zoom_in">放大</string>
+    <string name="btn_zoom_out">缩小</string>
+    <string name="btn_reset_view">复位视图</string>
+
+    <string name="status_decoder_count">解码条数</string>
+    <string name="status_decoder_idle">暂无解码结果</string>
+
+    <string name="settings_language">语言</string>
+    <string name="settings_online">在线服务</string>
+
+    <string name="about_title">关于</string>
+    <string name="about_text">豆芽SDR全功能套件是一款完全独立的跨平台SDR软件，Windows 桌面版与安卓版共享同一套DSP核心与解码逻辑。</string>
+</resources>

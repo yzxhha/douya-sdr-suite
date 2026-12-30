@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 豆芽 SDR 套件（安卓版）——基础主题，Compose 内部使用 DouyaTheme 覆盖 -->
+<resources>
+    <style name="Theme.DouyaSDR" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0E1116</item>
+        <item name="android:statusBarColor">#0E1116</item>
+        <item name="android:navigationBarColor">#0E1116</item>
+    </style>
+</resources>
