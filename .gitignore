@@ -33,3 +33,6 @@ build/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Gradle 本地缓存
+.gradle/

@@ -23,7 +23,7 @@ object DspNative {
             System.loadLibrary("dspjni")
             loaded = true
             true
-        } catch (e: UnsafeLinkError) {
+        } catch (e: LinkageError) {
             loadError = e.message ?: "原生库加载失败"
             false
         } catch (e: Throwable) {

@@ -8,6 +8,7 @@
 """
 
 import os
+import threading
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
@@ -72,16 +73,21 @@ class VoicePanel(ttk.Frame):
 
     # ------------------------------------------------------------ 控制
     def start(self):
-        """启动一次转录。"""
-        model = self._model_path()
-        if not os.path.isfile(model):
-            messagebox.showwarning(t("common.warning"), t("voice.model_missing") % model)
+        """选择音频文件后在后台线程中启动一次转录。"""
+        name = self.model_var.get()
+        model = whisper_wrapper.model_path(name)
+        if not model or not os.path.isfile(model):
+            messagebox.showwarning(t("common.warning"), t("voice.model_missing") % name)
+            return
+        wav = filedialog.askopenfilename(title=t("panel.voice"),
+                                         filetypes=[("WAV", "*.wav"), ("所有文件", "*.*")],
+                                         initialdir=paths.data_dir("record"))
+        if not wav:
             return
         try:
-            self.engine = whisper_wrapper.WhisperEngine(model=model,
+            self.engine = whisper_wrapper.WhisperEngine(model=name,
                                                        threads=int(self.threads_var.get() or 4),
                                                        language=self.lang_var.get())
-            self.engine.transcribe(on_line=self.append_line)
         except whisper_wrapper.WhisperUnavailable as exc:
             messagebox.showerror(t("common.error"), str(exc))
             return
@@ -90,6 +96,24 @@ class VoicePanel(ttk.Frame):
             messagebox.showerror(t("common.error"), str(exc))
             return
         self.status.configure(text=t("voice.running"))
+        engine = self.engine
+
+        def _worker():
+            """后台线程执行转写，避免界面卡死；结果通过回调回主线程。"""
+            try:
+                engine.transcribe(wav, on_line=self.append_line)
+                self.status_update(t("voice.ready") % "")
+            except whisper_wrapper.WhisperUnavailable as exc:
+                self.status_update(str(exc))
+            except Exception as exc:
+                self.log.error("语音识别失败: %s", exc)
+                self.status_update(str(exc))
+
+        threading.Thread(target=_worker, name="whisper", daemon=True).start()
+
+    def status_update(self, text):
+        """线程安全地更新状态标签。"""
+        self.after(0, lambda: self.status.configure(text=text))
 
     def stop(self):
         """停止转录并回收子进程。"""

@@ -9,6 +9,8 @@ plugins {
 android {
     namespace = "com.douya.sdr"
     compileSdk = 34
+    // 与 CI/本机构建脚本安装的 NDK 版本保持一致，避免 AGP 自动挑选未安装版本
+    ndkVersion = "26.1.10909125"
 
     defaultConfig {
         applicationId = "com.douya.sdr"
@@ -81,8 +83,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // USB OTG 与 SDR 设备通信
-    implementation("androidx.usb:usb-connectivity:1.0.0-alpha01")
+    // USB OTG 与 SDR 设备通信：直接用 Android 框架自带的 android.hardware.usb，
+    // 不需要额外的 usb-connectivity 依赖（该坐标在 Google Maven 上并不存在）
 
     // 单元测试与设备测试
     testImplementation("junit:junit:4.13.2")

@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -24,11 +25,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             DouyaTheme {
                 val pages = listOf(
-                    Page(stringResource(R.string.tab_spectrum), SpectrumScreen()),
-                    Page(stringResource(R.string.tab_waterfall), WaterfallScreen()),
-                    Page(stringResource(R.string.tab_demod), DemodScreen()),
-                    Page(stringResource(R.string.tab_decoder), DecoderScreen()),
-                    Page(stringResource(R.string.tab_settings), SettingsScreen())
+                    Page(stringResource(R.string.tab_spectrum)) { SpectrumScreen() },
+                    Page(stringResource(R.string.tab_waterfall)) { WaterfallScreen() },
+                    Page(stringResource(R.string.tab_demod)) { DemodScreen() },
+                    Page(stringResource(R.string.tab_decoder)) { DecoderScreen() },
+                    Page(stringResource(R.string.tab_settings)) { SettingsScreen() }
                 )
                 MainScaffold(pages)
             }
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
 /** 一个标签页：标题 + 内容。 */
 data class Page(val title: String, val content: @Composable () -> Unit)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScaffold(pages: List<Page>) {
     var index by remember { mutableIntStateOf(0) }

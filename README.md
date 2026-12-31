@@ -11,6 +11,17 @@
 - 许可：MIT
 - 平台：Windows 桌面版（Python 3.10+ / tkinter + matplotlib）、安卓版（Kotlin + Jetpack Compose + JNI）
 
+## 下载即用：exe 与 APK
+
+已经打包好的两个成品程序都在 [Releases](https://github.com/yzxhha/douya-sdr-suite/releases/latest) 里，**无需安装 Python、无需编译，下载后直接运行**：
+
+| 平台 | 程序 | 文件名 | 说明 |
+|------|------|--------|------|
+| Windows 10/11 x64 | **桌面版 exe** | `豆芽SDR套件.exe` | 单文件免安装，约 73 MB，双击启动即出主界面；内置 Python 运行时与全部依赖，可加 `--lang=en_US` 切英文 |
+| Android 7.0+（API 24+） | **安卓版 APK** | `豆芽SDR套件.apk` | 约 18 MB，支持 arm64-v8a / armeabi-v7a / x86_64，传手机点开安装即用（debug 签名，安装时允许“未知来源”） |
+
+> 两个程序共用同一份 C 语言 DSP 核心与解码逻辑：桌面版走 `libdspcore`，安卓版通过 JNI 加载 `libdspcore.so`。
+
 ## 17 个功能模块
 
 | # | 模块 | 核心能力 |
@@ -47,11 +58,12 @@ python 主程序/main_windows.py            # 可加 --lang=en_US 指定英文
 cd 源代码/c核心 && make                  # 输出 libdspcore.so / libdspcore.dll
 ```
 
-安卓版：
+安卓版（需要 JDK 17 + Android SDK 34 + NDK 26.1.10909125 + CMake 3.22.1 + Gradle 8.7，
+仓库未附带 gradle wrapper；**工程路径不要含中文**，否则 AGP 会直接拒绝构建）：
 
 ```bash
-cd 安卓 && ./gradlew :app:assembleDebug  # 生成 APK
-./gradlew connectedAndroidTest           # 真机插桩测试
+cd 安卓 && gradle :app:assembleDebug     # 产物：app/build/outputs/apk/debug/app-debug.apk
+gradle connectedAndroidTest              # 真机插桩测试
 ```
 
 ## 测试

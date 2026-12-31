@@ -110,14 +110,19 @@ class ReceiverLocation:
     def is_valid(self):
         return validate(self.lat, self.lon)
 
-    def set(self, lat, lon, source=None):
-        """设置坐标，非法时抛 ValueError，绝不静默接受错误数据。"""
+    def set(self, lat, lon, source=None, save=True):
+        """设置坐标，非法时抛 ValueError，绝不静默接受错误数据。
+
+        save=True 时写入本地坐标文件，界面批量初始化可传 save=False 避免反复落盘。
+        """
         if not validate(lat, lon):
             raise ValueError("经纬度超出有效范围（纬度 -90~90，经度 -180~180）")
         self.lat = float(lat)
         self.lon = float(lon)
         if source:
             self.source = source
+        if save:
+            ReceiverLocation.save(self)
         return True
 
     def distance_to(self, lat, lon):

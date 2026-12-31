@@ -140,3 +140,30 @@ class WhisperWrapper:
         with open(path, "w", encoding="utf-8") as f:
             f.write(text or "")
         return path
+
+# ---------------------------------------------------------------- 模块级 API
+# 界面层（ui_voice）按模块级函数调用，这里提供与类方法等价的便捷入口，
+# 使 "from 语音识别 import whisper_wrapper" 后可直接使用 MODELS/status/model_path。
+MODELS = WhisperWrapper.MODELS
+
+
+def status():
+    """返回 whisper.cpp 与模型文件的就绪状态（供界面显示）。"""
+    wrapper = WhisperWrapper()
+    info = wrapper.status()
+    info["available"] = info["binary_ok"]
+    return info
+
+
+def model_path(name="base"):
+    """按模型名返回本地模型文件路径，找不到时返回空字符串。"""
+    return WhisperWrapper(model=name).model_path()
+
+
+class WhisperEngine(WhisperWrapper):
+    """界面层引擎：在 WhisperWrapper 之上把音频路径改为可选参数。"""
+
+    def transcribe(self, wav_path=None, on_line=None, timeout=None):
+        if not wav_path:
+            raise WhisperUnavailable("请先选择要识别的音频文件")
+        return WhisperWrapper.transcribe(self, wav_path, on_line=on_line, timeout=timeout)

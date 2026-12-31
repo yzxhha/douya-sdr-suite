@@ -20,7 +20,8 @@ if _SOURCE not in sys.path:
 
 from locales.language import manager as language_manager, t, LOCALES  # noqa: E402
 from 主程序.ui_layout import MainWindow  # noqa: E402
-from 通用 import paths  # noqa: E402
+from 通用 import paths
+from 通用 import mplfont  # noqa: E402
 from 通用.config_store import ConfigStore  # noqa: E402
 from 通用.logger import setup as setup_logger, get  # noqa: E402
 
@@ -65,6 +66,8 @@ def main(argv=None):
     paths.ensure_dir(paths.data_dir())
     setup_logger()
     log = get("main")
+    # 图内中文依赖系统中文字体，启动时统一配置一次
+    mplfont.configure()
     config = ConfigStore()
     config.load()
 
@@ -73,11 +76,17 @@ def main(argv=None):
         lang = "zh_CN"
     language_manager().set_language(lang)
 
-    # 打包时通过参数强制语言（zhCN / enUS 两个安装包）
+    # 打包时通过参数强制语言（zh_CN / en_US 两个安装包）
+    forced = None
     if "--lang=zh_CN" in argv:
-        config.set("language", "zh_CN")
+        forced = "zh_CN"
     elif "--lang=en_US" in argv:
-        config.set("language", "en_US")
+        forced = "en_US"
+    if forced:
+        # 命令行已明确指定语言：直接生效并跳过首次运行的语言选择对话框
+        config.update({"language": forced, "first_run": False})
+        config.save()
+        language_manager().set_language(forced, notify=False)
 
     try:
         choose_language_if_first_run(config)

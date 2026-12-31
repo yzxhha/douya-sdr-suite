@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -77,7 +78,7 @@ fun SpectrumScreen() {
                 val y = h * (1.0 - (db - minDb) / (maxDb - minDb)).toFloat()
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
-            drawPath(path, color = Color(0xFF3AA0FF), strokeWidth = 2f)
+            drawPath(path, color = Color(0xFF3AA0FF), style = Stroke(width = 2f))
 
             peakHz?.let { peak ->
                 if (abs(peak - centerFreq) < spanHz / 2) {
