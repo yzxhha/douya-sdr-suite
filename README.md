@@ -2,7 +2,7 @@
 
 一款**完全独立**的跨平台 SDR（软件定义无线电）全功能套件。Windows 桌面版与安卓版共享同一套 C 语言 DSP 核心与解码逻辑，功能覆盖并超越 SDRSharp、HDSDR、SDR++、SDRAngel、GQRX、CubicSDR 的主要能力。
 
-![版本](https://img.shields.io/badge/version-1.0.0-blue)
+![版本](https://img.shields.io/badge/version-1.0.1-blue)
 ![许可](https://img.shields.io/badge/license-MIT-green)
 ![语言](https://img.shields.io/badge/language-中文%20%7C%20English-lightgrey)
 ![测试](https://img.shields.io/badge/tests-149%20passed-brightgreen)
@@ -15,10 +15,13 @@
 
 已经打包好的两个成品程序都在 [Releases](https://github.com/yzxhha/douya-sdr-suite/releases/latest) 里，**无需安装 Python、无需编译，下载后直接运行**：
 
-| 平台 | 程序 | 文件名 | 说明 |
-|------|------|--------|------|
-| Windows 10/11 x64 | **桌面版 exe** | `豆芽SDR套件.exe` | 单文件免安装，约 73 MB，双击启动即出主界面；内置 Python 运行时与全部依赖，可加 `--lang=en_US` 切英文 |
-| Android 7.0+（API 24+） | **安卓版 APK** | `豆芽SDR套件.apk` | 约 18 MB，支持 arm64-v8a / armeabi-v7a / x86_64，传手机点开安装即用（debug 签名，安装时允许“未知来源”） |
+| 平台 | 程序 | 直接下载 | 大小 | 说明 |
+|------|------|----------|------|------|
+| Windows 10/11 x64 | **桌面版 exe** | [douya-sdr-suite-1.0.1-windows-x64.exe](https://github.com/yzxhha/douya-sdr-suite/releases/download/v1.0.1/douya-sdr-suite-1.0.1-windows-x64.exe) | 72.8 MB | 单文件免安装，双击启动即出主界面；内置 Python 运行时与全部依赖，可加 `--lang=en_US` 切英文 |
+| Android 7.0+（API 24+） | **安卓版 APK** | [douya-sdr-suite-1.0.1-android.apk](https://github.com/yzxhha/douya-sdr-suite/releases/download/v1.0.1/douya-sdr-suite-1.0.1-android.apk) | 18.3 MB | 支持 arm64-v8a / armeabi-v7a / x86_64，传手机点开安装即用（debug 签名，安装时允许“未知来源”） |
+
+- exe SHA-256：`df8868e43f3cf2c020ae0908939ba8a38efcbf3e5fbb293352995fb896da6319`
+- APK SHA-256：`988307626ba31aeb0a33a27aea34119ae3dfe386c4195bc6c56969a253c01e22`
 
 > 两个程序共用同一份 C 语言 DSP 核心与解码逻辑：桌面版走 `libdspcore`，安卓版通过 JNI 加载 `libdspcore.so`。
 
