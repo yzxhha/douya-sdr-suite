@@ -6,6 +6,7 @@ import time
 
 from sdr驱动 import device_scanner
 from sdr驱动.mock_source import MockSource, default_mock
+from sdr驱动.rtl_tcp_source import RtlTcpSource
 from sdr驱动.rtlsdr_wrapper import RtlSdrSource
 from sdr驱动.soapysdr_wrapper import SoapySource, SOAPY_DRIVER_MAP
 from sdr驱动.source_base import BaseSource, SdrError
@@ -54,9 +55,20 @@ class DeviceManager:
             if info.driver == "rtlsdr":
                 return RtlSdrSource(sample_rate=rate, center_freq=100e6, gain=gain,
                                     ppm=ppm, freq_range=info.freq)
+            if info.driver == "rtl_tcp":
+                # 网络设备：host/port 来自设备信息，断开只影响这条连接
+                return RtlTcpSource(host=info.host, port=info.port, sample_rate=rate,
+                                    center_freq=100e6, ppm=ppm, freq_range=info.freq)
             if info.driver in SOAPY_DRIVER_MAP:
                 return SoapySource(sample_rate=rate, center_freq=100e6,
                                    driver_key=SOAPY_DRIVER_MAP[info.driver], gain=0.0)
+            if info.driver == "auto":
+                # 通用设备：让 SoapySDR 按 VID/PID 自动选驱动（rtlsdr/hackrf/airspy…）
+                args = {}
+                if info.vid and info.pid:
+                    args = {"driver": "rtlsdr"}
+                return SoapySource(sample_rate=rate, center_freq=100e6,
+                                   driver_key="rtlsdr", device_args=args)
         except SdrError as exc:
             _log.warning("创建 %s 数据源失败: %s，改用模拟源", info.driver, exc)
         _log.warning("驱动 %s 未就绪，改用模拟源", info.driver)
@@ -125,7 +137,7 @@ class DeviceManager:
         if self._running:
             return
         self._running = True
-        self._known_keys = {d.key for d in device_scanner.scan_devices(include_mock=False)}
+        self._known_keys = {d.key for d in device_scanner.scan_devices(include_mock=False, include_network=False)}
         self._monitor = threading.Thread(target=self._poll_loop, args=(interval,),
                                          name="hotplug", daemon=True)
         self._monitor.start()
@@ -147,7 +159,7 @@ class DeviceManager:
     def check_once(self):
         """执行一次热插拔检查，返回事件列表（便于测试）。"""
         events = []
-        found = device_scanner.scan_devices(include_mock=False)
+        found = device_scanner.scan_devices(include_mock=False, include_network=False)
         keys = {d.key for d in found}
         added = keys - self._known_keys
         removed = self._known_keys - keys

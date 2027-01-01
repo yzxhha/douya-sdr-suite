@@ -81,9 +81,25 @@ def apply_theme(root, name):
     style.map("TButton",
               background=[("active", colors["select_bg"])],
               foreground=[("disabled", colors["fg_dim"])])
+    # 主操作按钮（启动 / 连接）：高对比底色，肉眼一眼能找到，点击区域也更大
+    style.configure("Accent.TButton", background=colors["accent"], foreground="#10151c",
+                    padding=(14, 7))
+    style.map("Accent.TButton",
+              background=[("active", colors["select_bg"]), ("pressed", colors["panel_alt"])],
+              foreground=[("active", "#ffffff"), ("pressed", colors["fg"])])
+    # 左栏面板底色统一，避免控件白底在深色面板上戳出一块"补丁"
+    style.configure("Panel.TCheckbutton", background=colors["panel"], foreground=colors["fg"])
+    style.map("Panel.TCheckbutton", background=[("active", colors["panel"])])
+    style.configure("TSpinbox", fieldbackground=colors["entry_bg"], foreground=colors["fg"])
     style.configure("TNotebook", background=colors["bg"], borderwidth=0)
-    style.configure("TNotebook.Tab", background=colors["panel_alt"], foreground=colors["fg"], padding=(10, 4))
+    style.configure("TNotebook.Tab", background=colors["panel_alt"], foreground=colors["fg"],
+                    padding=(8, 4))
     style.map("TNotebook.Tab", background=[("selected", colors["panel"])])
+    style.map("TCombobox",
+              fieldbackground=[("readonly", colors["entry_bg"])],
+              foreground=[("readonly", colors["fg"])],
+              selectbackground=[("readonly", colors["entry_bg"])],
+              selectforeground=[("readonly", colors["fg"])])
     style.configure("TEntry", fieldbackground=colors["entry_bg"], foreground=colors["fg"])
     style.configure("TCombobox", fieldbackground=colors["entry_bg"], foreground=colors["fg"])
     style.configure("TScale", background=colors["bg"])

@@ -16,8 +16,8 @@ android {
         applicationId = "com.douya.sdr"
         minSdk = 24
         targetSdk = 34
-        versionCode = 100
-        versionName = "1.0.0"
+        versionCode = 102
+        versionName = "1.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 只保留中英两种语言资源

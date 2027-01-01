@@ -38,6 +38,13 @@ class _TkAggCanvas:
     def get_tk_widget(self):
         return self._canvas.get_tk_widget()
 
+    def set_background(self, color):
+        """把 Tk 画布底色也刷成主题色：图形重绘前一瞬露出的底不再是白板。"""
+        try:
+            self._canvas.get_tk_widget().configure(background=color)
+        except Exception:
+            pass
+
     def draw_idle(self):
         try:
             self._canvas.draw_idle()
@@ -72,6 +79,12 @@ class _PlaceholderCanvas:
 
     def get_tk_widget(self):
         return self._widget
+
+    def set_background(self, color):
+        try:
+            self._widget.configure(bg=color)
+        except Exception:
+            pass
 
     def draw_idle(self):
         return None

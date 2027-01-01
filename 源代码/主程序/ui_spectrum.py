@@ -72,12 +72,17 @@ class SpectrumView(ttk.Frame):
 
     # ---------------------------------------------------------------- 构建
     def _build(self):
-        self.figure = Figure(figsize=(6.0, 3.6), dpi=96)
+        try:
+            # constrained 布局：坐标轴标签自动让位，窗口再小也不会把轴标签裁掉
+            self.figure = Figure(figsize=(6.0, 3.6), dpi=96, layout="constrained")
+        except TypeError:  # 老版本 matplotlib 没有 layout 参数
+            self.figure = Figure(figsize=(6.0, 3.6), dpi=96)
         self.ax = self.figure.add_subplot(111)
         self.ax.set_facecolor(self.colors["panel_alt"])
         self.figure.patch.set_facecolor(self.colors["bg"])
         self.line, = self.ax.plot([], [], color=self.colors["spectrum"], linewidth=1.0, label="")
         self.fill = None
+        self._hint = None
         self.ax.grid(True, color=self.colors["grid"], linewidth=0.4, alpha=0.6)
         self.ax.set_xlabel(t("label.frequency_mhz"))
         self.ax.set_ylabel(t("label.level_dbm"))
@@ -85,11 +90,67 @@ class SpectrumView(ttk.Frame):
         widget = self.canvas.get_tk_widget()
         widget.pack(fill="both", expand=True)
         widget.configure(highlightthickness=0)
+        # 画布底色跟随主题，窗口缩放后立刻重绘，避免露出白色矩形
+        try:
+            self.canvas.set_background(self.colors["bg"])
+        except Exception:
+            pass
         self.canvas.mpl_connect("button_press_event", self._on_press)
         self.canvas.mpl_connect("button_release_event", self._on_release)
         self.canvas.mpl_connect("motion_notify_event", self._on_motion)
         self.canvas.mpl_connect("scroll_event", self._on_scroll)
-        widget.bind("<Configure>", lambda e: None)
+        self._resize_job = None
+        widget.bind("<Configure>", self._on_resize, "+")
+        # 首屏就画出"等待信号"的空频谱底图，而不是一块刺眼的白板
+        self.span = [0.0, 6000e6]
+        self.full_span = [0.0, 6000e6]
+        self.show_idle()
+
+    def _on_resize(self, _event=None):
+        """窗口尺寸变化后合并重绘一次，短时间内的连续 Configure 不会打爆 CPU。"""
+        if self._resize_job is not None:
+            try:
+                self.after_cancel(self._resize_job)
+            except Exception:
+                pass
+        self._resize_job = self.after(120, self._do_resize)
+
+    def _do_resize(self):
+        self._resize_job = None
+        self._sync_figure_size()
+        if getattr(self, "_hint", None) is not None and self.frame is None:
+            self.show_idle()
+        else:
+            self.canvas.draw_idle()
+
+    def _sync_figure_size(self):
+        """图幅按控件像素重算，窗口缩放后频谱始终铺满整个区域。"""
+        try:
+            widget = self.canvas.get_tk_widget()
+            w = max(120, widget.winfo_width())
+            h = max(60, widget.winfo_height())
+            dpi = float(self.figure.get_dpi() or 96)
+            self.figure.set_size_inches(w / dpi, h / dpi, forward=False)
+        except Exception:
+            pass
+
+    def show_idle(self, text=None):
+        """没有数据时画一条噪底 + 操作提示，明确告诉用户下一步该点什么。"""
+        try:
+            if self._hint is not None:
+                self._hint.remove()
+        except Exception:
+            pass
+        self.ax.set_xlim(0.0, 6000.0)
+        self.ax.set_ylim(-125.0, -25.0)
+        self.line.set_data([0.0, 6000.0], [-105.0, -105.0])
+        self.line.set_alpha(0.35)
+        self._hint = self.ax.text(
+            0.5, 0.5, text or t("spectrum.idle_hint"),
+            transform=self.ax.transAxes, ha="center", va="center",
+            fontsize=10, color=self.colors["fg_dim"], zorder=5, linespacing=1.6,
+        )
+        self.canvas.draw_idle()
 
     # ------------------------------------------------------------ 主题切换
     def apply_colors(self, colors):
@@ -99,6 +160,11 @@ class SpectrumView(ttk.Frame):
         self.figure.patch.set_facecolor(colors["bg"])
         self.line.set_color(colors["spectrum"])
         self.ax.grid(True, color=colors["grid"], linewidth=0.4, alpha=0.6)
+        if self._hint is not None:
+            try:
+                self._hint.set_color(colors["fg_dim"])
+            except Exception:
+                pass
         self._redraw()
 
     # ------------------------------------------------------------ 数据接口
@@ -116,6 +182,14 @@ class SpectrumView(ttk.Frame):
     def set_frame(self, frame, span=None):
         """接收一帧频谱数据并重绘。"""
         self.frame = frame
+        # 有真实数据了就撤掉"等待信号"提示，恢复正常亮度曲线
+        if self._hint is not None:
+            try:
+                self._hint.remove()
+            except Exception:
+                pass
+            self._hint = None
+            self.line.set_alpha(1.0)
         if span is not None and span[1] > span[0]:
             self.span = [float(span[0]), float(span[1])]
         self._redraw()

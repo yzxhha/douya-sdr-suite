@@ -13,6 +13,7 @@ from tkinter import ttk, filedialog, messagebox
 
 from dsp处理.demodulator import MODES
 from locales.language import manager as language_manager, t
+from sdr驱动 import device_scanner as device_catalog
 from 在线服务.online_sources import OnlineServices
 from 卫星.satellite_tracker import SatelliteTracker
 from 定时任务.scheduler import Scheduler
@@ -98,6 +99,155 @@ class ScanEngine:
         return self.current()
 
 
+class _ScrollHost(ttk.Frame):
+    """面板滚动容器。
+
+    右侧栏只有 400 多像素宽，而部分面板（解码器、卫星、热力图）内容本身就宽，
+    直接塞进固定宽度里必然右侧被裁掉。这里统一套一层可滚动画布：
+    内容超出就自动出现滚动条，不超出时滚动条自动隐藏，任何面板都不会被遮挡。
+    """
+
+    def __init__(self, master, **kw):
+        ttk.Frame.__init__(self, master, **kw)
+        try:
+            bg = ttk.Style().lookup("TPanel.TFrame", "background") or "#1e1f22"
+        except Exception:
+            bg = "#1e1f22"
+        self._canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
+        self._vs = ttk.Scrollbar(self, orient="vertical", command=self._canvas.yview)
+        self._hs = ttk.Scrollbar(self, orient="horizontal", command=self._canvas.xview)
+        self._canvas.configure(yscrollcommand=self._vs.set, xscrollcommand=self._hs.set)
+        self._canvas.grid(row=0, column=0, sticky="nsew")
+        self._vs.grid(row=0, column=1, sticky="ns")
+        self._hs.grid(row=1, column=0, sticky="ew")
+        self._vs.grid_remove()
+        self._hs.grid_remove()
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+        self._win = None
+        self._canvas.bind("<Configure>", self._update_bars)
+        self._bind_wheel(self._canvas)
+
+    def attach(self, widget):
+        """把面板挂进画布（面板的父控件必须是画布本身，Tk 不支持跨父级挂载）。"""
+        self._win = self._canvas.create_window((0, 0), window=widget, anchor="nw")
+        widget.bind("<Configure>", self._on_inner, "+")
+        self._bind_wheel(widget)
+        self.after(60, self._update_bars)
+
+    def _bind_wheel(self, widget):
+        widget.bind("<MouseWheel>", self._on_wheel, "+")
+        for child in widget.winfo_children():
+            try:
+                self._bind_wheel(child)
+            except Exception:
+                pass
+
+    def _on_wheel(self, event):
+        delta = -1 if getattr(event, "delta", 0) > 0 else 1
+        if getattr(event, "state", 0) & 0x0001:  # Shift 按下时横向滚动
+            self._canvas.xview_scroll(delta, "units")
+        else:
+            self._canvas.yview_scroll(delta, "units")
+        return "break"
+
+    def _on_inner(self, _event=None):
+        self._canvas.configure(scrollregion=self._canvas.bbox("all"))
+
+    def _update_bars(self, _event=None):
+        """按内容与可视区大小决定滚动条显隐，内容装得下时保持干净无滚动条。"""
+        try:
+            bbox = self._canvas.bbox("all")
+            if not bbox:
+                return
+            vw, vh = self._canvas.winfo_width(), self._canvas.winfo_height()
+            need_v = (bbox[3] - bbox[1]) > vh + 2
+            need_h = (bbox[2] - bbox[0]) > vw + 2
+            if need_v:
+                self._vs.grid()
+            else:
+                self._vs.grid_remove()
+                self._canvas.yview_moveto(0)
+            if need_h:
+                self._hs.grid()
+            else:
+                self._hs.grid_remove()
+                self._canvas.xview_moveto(0)
+            self._canvas.configure(scrollregion=self._canvas.bbox("all"))
+        except Exception:
+            pass
+
+
+class PanelStack(ttk.Frame):
+    """叠层页面容器：只显示当前页，用下拉框/箭头切换。
+
+    为什么不用 ttk.Notebook：11 个标签在 430px 宽的侧栏里必然被压成一条缝，
+    后面几个标签根本点不到。这里只用 grid 叠放 + tkraise，接口保持
+    add / select / index / tabs / tab / bind 的子集，替换成本极低。
+    每个页面外面再套一层 _ScrollHost，宽/高超出侧栏时可滚动，不会被裁切。
+    """
+
+    def __init__(self, master, **kw):
+        ttk.Frame.__init__(self, master, **kw)
+        self._frames = []
+        self._labels = []
+        self._current = 0
+        self._callbacks = []
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+
+    def page(self, text, builder):
+        """新建一个可滚动的功能页：builder(父控件) 返回面板实例。"""
+        host = _ScrollHost(self, style="TPanel.TFrame")
+        host.grid(row=0, column=0, sticky="nsew")
+        panel = builder(host._canvas)
+        host.attach(panel)
+        self._frames.append(host)
+        self._labels.append(text)
+        # grid 会把新控件压到最上层，这里始终把当前页顶回来，避免看到空白页
+        self._frames[self._current].tkraise()
+        return panel
+
+    def select(self, index=None):
+        if index is None:
+            return self._current
+        try:
+            index = int(index)
+        except (TypeError, ValueError):
+            return self._current
+        if 0 <= index < len(self._frames):
+            self._frames[index].tkraise()
+            if index != self._current:
+                self._current = index
+                for cb in list(self._callbacks):
+                    try:
+                        cb(None)
+                    except Exception:
+                        pass
+            return self._current
+
+    def index(self, _widget=None):
+        return self._current
+
+    def tabs(self):
+        return list(self._frames)
+
+    def tab(self, index, text=None):
+        try:
+            index = int(index)
+        except (TypeError, ValueError):
+            return ""
+        if text is None:
+            return self._labels[index] if 0 <= index < len(self._labels) else ""
+        if 0 <= index < len(self._labels):
+            self._labels[index] = text
+        return ""
+
+    def bind(self, sequence, func):
+        if sequence == "<<NotebookTabChanged>>":
+            self._callbacks.append(func)
+
+
 class MainWindow:
     """主窗口。"""
 
@@ -109,7 +259,7 @@ class MainWindow:
         self.decoder_queue = queue.Queue(maxsize=256)
         self.alert_queue = queue.Queue(maxsize=32)
         self.root = root or tk.Tk()
-        self.root.title(t("app.title") + " 1.0.0")
+        self.root.title(t("app.title") + " 1.0.2")
         self.colors = palette(config.get("theme", "dark"))
         self.online = OnlineServices(config)
         self.controller = AppController(config, self.frame_queue, self.status_queue,
@@ -131,15 +281,44 @@ class MainWindow:
         apply_theme(self.root, self.config.get("theme", "dark"))
         self._build_menu()
         self._build_toolbar()
+        # 底部状态栏先占位：窗口再矮也不会被上方的 body 挤掉
+        self.bottom = BottomBar(self.root, self.controller)
+        self.bottom.pack(fill="x", side="bottom")
+        self.bottom.on_snapshot = self.save_snapshot
         body = ttk.Frame(self.root)
         body.pack(fill="both", expand=True)
         self._build_left(body)
         self._build_center(body)
         self._build_right(body)
-        self.bottom = BottomBar(self.root, self.controller)
-        self.bottom.pack(fill="x", side="bottom")
-        self.bottom.on_snapshot = self.save_snapshot
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self._fit_window()
+
+    def _fit_window(self):
+        """初始窗口取"内容需要的尺寸"和"屏幕可用尺寸"的折中，保证整窗都在屏幕内。
+
+        Tk 报告的屏幕尺寸已经是当前 DPI 下的逻辑像素，和 geometry 单位一致，
+        因此这里只做上下限约束，不再二次缩放。
+        """
+        try:
+            self.root.update_idletasks()
+            req_w = int(self.root.winfo_reqwidth())
+            req_h = int(self.root.winfo_reqheight())
+            sw = int(self.root.winfo_screenwidth())
+            sh = int(self.root.winfo_screenheight())
+        except Exception:
+            req_w, req_h, sw, sh = 1280, 760, 1440, 900
+        # 尽量用满屏幕（三栏都能看全），但不超过内容需求的上限，且必须留出边距
+        width = int(max(req_w, sw * 0.86))
+        height = int(max(req_h, sh * 0.84))
+        width = max(1040, min(sw - 16, width))
+        height = max(680, min(sh - 64, height))
+        x = max(0, (sw - width) // 2)
+        y = max(0, int((sh - height) / 3))
+        try:
+            self.root.geometry("%dx%d+%d+%d" % (width, height, x, y))
+            self.root.minsize(1024, 660)
+        except Exception as exc:
+            self.log.debug("设置窗口尺寸失败: %s", exc)
 
     def _reg(self, widget, key, attr="text"):
         """登记需要跟随语言切换的控件。"""
@@ -225,24 +404,34 @@ class MainWindow:
 
     def _build_toolbar(self):
         bar = ttk.Frame(self.root)
-        bar.pack(fill="x", padx=6, pady=3)
+        bar.pack(fill="x", padx=8, pady=(6, 3))
         self.toolbar = bar
-        self.start_btn = self._reg(ttk.Button(bar, text=t("toolbar.start"), command=self.start_stream, width=9),
+        # 主控按钮统一加高加宽：22px 行高的窄按钮在小屏上很难点中
+        self.start_btn = self._reg(ttk.Button(bar, text=t("toolbar.start"), command=self.start_stream,
+                                              width=8, padding=(14, 7), style="Accent.TButton"),
                                    "toolbar.start")
         self.start_btn.pack(side="left")
-        self.stop_btn = self._reg(ttk.Button(bar, text=t("toolbar.stop"), command=self.stop_stream, width=8),
+        self.stop_btn = self._reg(ttk.Button(bar, text=t("toolbar.stop"), command=self.stop_stream,
+                                             width=8, padding=(14, 7)),
                                   "toolbar.stop")
-        self.stop_btn.pack(side="left", padx=3)
-        self.scan_btn = self._reg(ttk.Button(bar, text=t("toolbar.scan"), command=self.toggle_scan, width=8),
-                                  "toolbar.scan")
-        self.scan_btn.pack(side="left", padx=3)
+        self.stop_btn.pack(side="left", padx=4)
+        self.scan_btn = self._reg(ttk.Button(bar, text=t("toolbar.scan"), command=self.toggle_scan,
+                                             width=8, padding=(14, 7)),
+                                   "toolbar.scan")
+        self.scan_btn.pack(side="left", padx=(4, 8))
+        # 设备按钮常驻工具栏，不用先进菜单找设备
+        self.device_btn = self._reg(ttk.Button(bar, text=t("btn.device"), command=self.choose_device,
+                                               width=10, padding=(12, 7)),
+                                     "btn.device")
+        self.device_btn.pack(side="left", padx=(0, 10))
         # 频率输入
         self.freq_var = tk.StringVar(value="100.000M")
-        ttk.Label(bar, text=t("label.freq"), style="Dim.TLabel").pack(side="left", padx=(10, 2))
-        entry = ttk.Entry(bar, textvariable=self.freq_var, width=12)
-        entry.pack(side="left")
+        ttk.Label(bar, text=t("label.freq"), style="Dim.TLabel").pack(side="left", padx=(4, 2))
+        entry = ttk.Entry(bar, textvariable=self.freq_var, width=13)
+        entry.pack(side="left", ipady=4)
         entry.bind("<Return>", lambda e: self.apply_frequency())
-        ttk.Button(bar, text=t("btn.tune"), command=self.apply_frequency, width=6).pack(side="left", padx=3)
+        ttk.Button(bar, text=t("btn.tune"), command=self.apply_frequency,
+                   width=6, padding=(10, 7)).pack(side="left", padx=4)
         # 步进
         ttk.Label(bar, text=t("panel.step"), style="Dim.TLabel").pack(side="left", padx=(8, 2))
         self.step_var = tk.StringVar(value="25k")
@@ -250,14 +439,42 @@ class MainWindow:
         self.zoom_label = ttk.Label(bar, text="", style="Dim.TLabel")
         self.zoom_label.pack(side="right")
 
+    # ------------------------------------------------------------ 左栏
     def _build_left(self, parent):
-        left = ttk.Frame(parent, width=230, style="TPanel.TFrame")
-        left.pack(side="left", fill="y", padx=(6, 3), pady=3)
-        left.pack_propagate(False)
-        self._reg(ttk.Label(left, text=t("panel.device"), style="Title.TLabel"), "panel.device").pack(anchor="w", padx=6, pady=(4, 2))
-        self.device_label = ttk.Label(left, text=t("device.none"), style="Panel.TLabel", wraplength=210)
+        """左侧控制栏：可竖向滚动，窗口再矮也不会被窗口边缘切掉。"""
+        shell = ttk.Frame(parent, width=252, style="TPanel.TFrame")
+        shell.pack(side="left", fill="y", padx=(8, 4), pady=4)
+        shell.pack_propagate(False)
+        self.left_shell = shell
+        canvas = tk.Canvas(shell, bg=self.colors["panel"], highlightthickness=0, bd=0, width=234)
+        scroll = ttk.Scrollbar(shell, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        left = ttk.Frame(canvas, style="TPanel.TFrame")
+        window = canvas.create_window((0, 0), window=left, anchor="nw", width=234)
+        self.left_canvas = canvas
+
+        def _sync(_=None):
+            canvas.configure(scrollregion=canvas.bbox("all"))
+            canvas.itemconfigure(window, width=max(200, canvas.winfo_width() - 2))
+
+        left.bind("<Configure>", _sync)
+        canvas.bind("<Configure>", _sync)
+        self._wheel_target = canvas
+
+        self._reg(ttk.Label(left, text=t("panel.device"), style="Title.TLabel"), "panel.device").pack(anchor="w", padx=6, pady=(6, 2))
+        self.device_label = ttk.Label(left, text=t("device.none"), style="Panel.TLabel", wraplength=212)
         self.device_label.pack(anchor="w", padx=6)
-        ttk.Button(left, text=t("btn.rescan"), command=self.rescan_devices, width=10).pack(anchor="w", padx=6, pady=3)
+        # 让用户先知道"能接什么"，再决定点哪个按钮
+        self.coverage_label = ttk.Label(
+            left, text=t("device.coverage") % device_catalog.supported_summary()["total"],
+            style="Panel.TLabel", wraplength=212)
+        self.coverage_label.pack(anchor="w", padx=6)
+        self.rescan_btn = self._reg(ttk.Button(left, text=t("btn.rescan"), command=self.rescan_devices,
+                                               width=10, padding=(10, 5)),
+                                    "btn.rescan")
+        self.rescan_btn.pack(anchor="w", padx=6, pady=4)
 
         self._reg(ttk.Label(left, text=t("panel.gain"), style="Title.TLabel"), "panel.gain").pack(anchor="w", padx=6, pady=(6, 2))
         self.gain_var = tk.DoubleVar(value=20.0)
@@ -268,14 +485,17 @@ class MainWindow:
         self.gain_text.pack(anchor="w", padx=6)
 
         self._reg(ttk.Label(left, text=t("panel.bookmarks"), style="Title.TLabel"), "panel.bookmarks").pack(anchor="w", padx=6, pady=(6, 2))
-        self.bookmark_list = tk.Listbox(left, height=8, bg="#1b1c20", fg="#e6e6e6",
-                                        selectbackground="#3a6ea5", activestyle="none")
+        self.bookmark_list = tk.Listbox(left, height=6, bg=self.colors["entry_bg"], fg=self.colors["fg"],
+                                        selectbackground=self.colors["select_bg"], activestyle="none",
+                                        highlightthickness=0, bd=0)
         self.bookmark_list.pack(fill="x", padx=6)
         self.bookmark_list.bind("<Double-1>", lambda e: self.goto_bookmark())
         bm_bar = ttk.Frame(left, style="TPanel.TFrame")
         bm_bar.pack(fill="x", padx=6, pady=3)
-        ttk.Button(bm_bar, text=t("btn.add"), command=self.add_bookmark, width=5).pack(side="left")
-        ttk.Button(bm_bar, text=t("btn.delete"), command=self.remove_bookmark, width=5).pack(side="left", padx=3)
+        ttk.Button(bm_bar, text=t("btn.add"), command=self.add_bookmark, width=5,
+                   padding=(8, 5)).pack(side="left")
+        ttk.Button(bm_bar, text=t("btn.delete"), command=self.remove_bookmark, width=5,
+                   padding=(8, 5)).pack(side="left", padx=3)
 
         self._reg(ttk.Label(left, text=t("panel.scan"), style="Title.TLabel"), "panel.scan").pack(anchor="w", padx=6, pady=(6, 2))
         scan_cfg = ttk.Frame(left, style="TPanel.TFrame")
@@ -283,13 +503,15 @@ class MainWindow:
         self.scan_f0 = tk.StringVar(value="144.000M")
         self.scan_f1 = tk.StringVar(value="146.000M")
         ttk.Label(scan_cfg, text=t("label.start_freq"), style="Panel.TLabel").pack(anchor="w")
-        ttk.Entry(scan_cfg, textvariable=self.scan_f0, width=12).pack(anchor="w")
-        ttk.Label(scan_cfg, text=t("label.stop_freq"), style="Panel.TLabel").pack(anchor="w", pady=(3, 0))
+        ttk.Entry(scan_cfg, textvariable=self.scan_f0, width=12).pack(anchor="w", pady=(0, 3))
+        ttk.Label(scan_cfg, text=t("label.stop_freq"), style="Panel.TLabel").pack(anchor="w")
         ttk.Entry(scan_cfg, textvariable=self.scan_f1, width=12).pack(anchor="w")
         self.scan_pause = tk.BooleanVar(value=True)
-        ttk.Checkbutton(left, text=t("scan.mode_pause"), variable=self.scan_pause).pack(anchor="w", padx=6, pady=2)
+        ttk.Checkbutton(left, text=t("scan.mode_pause"), variable=self.scan_pause,
+                        style="Panel.TCheckbutton").pack(anchor="w", padx=6, pady=2)
         self.scan_skip = tk.BooleanVar(value=False)
-        ttk.Checkbutton(left, text=t("scan.skip_silent"), variable=self.scan_skip).pack(anchor="w", padx=6)
+        ttk.Checkbutton(left, text=t("scan.skip_silent"), variable=self.scan_skip,
+                        style="Panel.TCheckbutton").pack(anchor="w", padx=6)
 
         self._reg(ttk.Label(left, text=t("panel.spectrum"), style="Title.TLabel"), "panel.spectrum").pack(anchor="w", padx=6, pady=(6, 2))
         spec_cfg = ttk.Frame(left, style="TPanel.TFrame")
@@ -308,8 +530,31 @@ class MainWindow:
         self._reg(ttk.Label(left, text=t("label.peak_marker"), style="Panel.TLabel"), "label.peak_marker").pack(anchor="w", padx=6, pady=(4, 0))
         self.peak_var = tk.StringVar(value="3")
         ttk.Spinbox(left, from_=1, to=10, textvariable=self.peak_var, width=5).pack(anchor="w", padx=6)
-        ttk.Button(left, text=t("btn.auto_peak_marker"), command=self.auto_peaks,
-                   width=14).pack(anchor="w", padx=6, pady=3)
+        self.auto_peak_btn = self._reg(ttk.Button(left, text=t("btn.auto_peak_marker"), command=self.auto_peaks,
+                                                  width=16, padding=(10, 5)),
+                                       "btn.auto_peak_marker")
+        self.auto_peak_btn.pack(anchor="w", padx=6, pady=(4, 10))
+        self._bind_wheel(left)
+
+    def _bind_wheel(self, widget):
+        """给左栏所有子控件挂滚轮：鼠标停在哪都能滚动左栏。"""
+        widget.bind("<MouseWheel>", self._on_left_wheel)
+        widget.bind("<Button-4>", lambda e: self._scroll_left(-1))
+        widget.bind("<Button-5>", lambda e: self._scroll_left(1))
+        for child in widget.winfo_children():
+            try:
+                self._bind_wheel(child)
+            except Exception:
+                pass
+
+    def _on_left_wheel(self, event):
+        self._scroll_left(-1 if getattr(event, "delta", 0) > 0 else 1)
+
+    def _scroll_left(self, direction):
+        try:
+            self.left_canvas.yview_scroll(direction, "units")
+        except Exception:
+            pass
 
     def _build_center(self, parent):
         center = ttk.Frame(parent)
@@ -331,36 +576,72 @@ class MainWindow:
         self.root.bind("<MouseWheel>", self._on_wheel)
 
     def _build_right(self, parent):
-        right = ttk.Frame(parent, width=380, style="TPanel.TFrame")
-        right.pack(side="right", fill="y", padx=(3, 6), pady=3)
+        """右侧功能区：顶部加"面板选择"下拉，11 个功能页一个都不会被挤出可视区。"""
+        right = ttk.Frame(parent, width=430, style="TPanel.TFrame")
+        right.pack(side="right", fill="y", padx=(4, 8), pady=4)
         right.pack_propagate(False)
-        self.tabs = ttk.Notebook(right)
-        self.tabs.pack(fill="both", expand=True)
-        self.demod_panel = DemodPanel(self.tabs, self.controller)
-        self.tabs.add(self.demod_panel, text=t("panel.demod"))
-        self.decoder_panel = DecoderPanel(self.tabs, self.controller)
-        self.tabs.add(self.decoder_panel, text=t("panel.decoder"))
-        self.qcode_panel = QCodePanel(self.tabs)
-        self.tabs.add(self.qcode_panel, text=t("panel.qcode"))
-        self.voice_panel = VoicePanel(self.tabs, self.controller)
-        self.tabs.add(self.voice_panel, text=t("panel.voice"))
-        self.map_panel = MapPanel(self.tabs, self.controller, self.config)
-        self.tabs.add(self.map_panel, text=t("panel.map"))
-        self.sat_panel = SatellitePanel(self.tabs, self.controller, self.online)
-        self.tabs.add(self.sat_panel, text=t("sat.title"))
-        self.sched_panel = SchedulerPanel(self.tabs, self.controller)
-        self.tabs.add(self.sched_panel, text=t("sched.title"))
-        self.iq_panel = IQPlayerPanel(self.tabs, self.controller)
-        self.tabs.add(self.iq_panel, text=t("iq.title"))
-        self.heatmap_panel = HeatmapPanel(self.tabs, self.controller)
-        self.tabs.add(self.heatmap_panel, text=t("heatmap.title"))
-        self.audio_panel = AudioEnhancePanel(self.tabs, self.controller)
-        self.tabs.add(self.audio_panel, text=t("panel.audio"))
-        self.plugin_panel = PluginPanel(self.tabs, self.controller, self.online)
-        self.tabs.add(self.plugin_panel, text=t("plugin.title"))
+        self.right_shell = right
+        head = ttk.Frame(right, style="TPanel.TFrame")
+        head.pack(fill="x", padx=6, pady=(6, 4))
+        self._reg(ttk.Label(head, text=t("label.panel_select"), style="Panel.TLabel"), "label.panel_select").pack(side="left")
+        self.next_panel_btn = ttk.Button(head, text="▶", width=3, command=lambda: self._step_panel(1),
+                                         padding=(2, 3))
+        self.next_panel_btn.pack(side="right")
+        self.prev_panel_btn = ttk.Button(head, text="◀", width=3, command=lambda: self._step_panel(-1),
+                                         padding=(2, 3))
+        self.prev_panel_btn.pack(side="right", padx=(0, 2))
+        self.panel_selector = ttk.Combobox(head, state="readonly", width=10)
+        self.panel_selector.pack(side="left", padx=6, fill="x", expand=True)
+        self.panel_selector.bind("<<ComboboxSelected>>", self._on_panel_selected)
+        self.tabs = PanelStack(right, style="TPanel.TFrame")
+        self.tabs.pack(fill="both", expand=True, padx=4, pady=(0, 4))
+        self.demod_panel = self.tabs.page(t("panel.demod"), lambda p: DemodPanel(p, self.controller))
+        self.decoder_panel = self.tabs.page(t("panel.decoder"), lambda p: DecoderPanel(p, self.controller))
+        self.qcode_panel = self.tabs.page(t("panel.qcode"), lambda p: QCodePanel(p))
+        self.voice_panel = self.tabs.page(t("panel.voice"), lambda p: VoicePanel(p, self.controller))
+        self.map_panel = self.tabs.page(t("panel.map"), lambda p: MapPanel(p, self.controller, self.config))
+        self.sat_panel = self.tabs.page(t("sat.title"), lambda p: SatellitePanel(p, self.controller, self.online))
+        self.sched_panel = self.tabs.page(t("sched.title"), lambda p: SchedulerPanel(p, self.controller))
+        self.iq_panel = self.tabs.page(t("iq.title"), lambda p: IQPlayerPanel(p, self.controller))
+        self.heatmap_panel = self.tabs.page(t("heatmap.title"), lambda p: HeatmapPanel(p, self.controller))
+        self.audio_panel = self.tabs.page(t("panel.audio"), lambda p: AudioEnhancePanel(p, self.controller))
+        self.plugin_panel = self.tabs.page(t("plugin.title"), lambda p: PluginPanel(p, self.controller, self.online))
         self.tab_keys = ["panel.demod", "panel.decoder", "panel.qcode", "panel.voice",
                          "panel.map", "sat.title", "sched.title", "iq.title",
                          "heatmap.title", "panel.audio", "plugin.title"]
+        self.tabs.bind("<<NotebookTabChanged>>", self._on_tab_changed)
+        # 全部页面建完后明确把第一页顶到最上层，避免有页面用 grid/place 抢到上面
+        self.tabs.select(0)
+        self._refresh_panel_selector()
+
+    def _refresh_panel_selector(self):
+        """用当前语言刷新下拉项，保证"选面板"和标签页文案一致。"""
+        try:
+            self.panel_selector.configure(values=[t(k) for k in self.tab_keys])
+            index = self.tabs.index(self.tabs.select()) if self.tabs.select() else 0
+            self.panel_selector.current(int(index))
+        except Exception:
+            pass
+
+    def _on_panel_selected(self, _event=None):
+        index = self.panel_selector.current()
+        if index >= 0:
+            self.tabs.select(index)
+
+    def _step_panel(self, delta):
+        """左右箭头切换功能页，键盘/鼠标都好按。"""
+        try:
+            total = len(self.tabs.tabs())
+            index = int(self.tabs.index(self.tabs.select()))
+        except Exception:
+            return
+        self.tabs.select((index + delta) % max(total, 1))
+
+    def _on_tab_changed(self, _event=None):
+        try:
+            self.panel_selector.current(int(self.tabs.index(self.tabs.select())))
+        except Exception:
+            pass
 
     # ------------------------------------------------------------ 语言
     def apply_language(self):
@@ -385,10 +666,18 @@ class MainWindow:
                     menu.add_separator()
                 else:
                     menu.add_command(label=t(key), command=cmd)
-        self.root.title(t("app.title") + " 1.0.0")
+        self.root.title(t("app.title") + " 1.0.2")
         self.bottom.rec_btn.configure(text=t("toolbar.record"))
         self.bottom.iq_btn.configure(text=t("toolbar.iq_record"))
         self.device_label.configure(text=self.config.get("device.current", None) or t("device.none"))
+        try:
+            self.coverage_label.configure(
+                text=t("device.coverage") % device_catalog.supported_summary()["total"])
+        except Exception:
+            pass
+        if getattr(self.spectrum, "_hint", None) is not None:
+            self.spectrum.show_idle()
+        self._refresh_panel_selector()
 
     def switch_language(self, lang):
         """立即切换语言并写回配置。"""
@@ -417,27 +706,76 @@ class MainWindow:
 
     # ------------------------------------------------------------ 设备
     def choose_device(self):
-        devices = self.controller.scan()
-        if not devices:
-            messagebox.showinfo(t("device.none"), t("device.manual"))
-            return None
+        """设备管理器：列出所有识别到的硬件/网络设备，并支持手动接网络无线电。"""
+        devices = []
+        try:
+            devices = self.controller.scan() or []
+        except Exception as exc:
+            self.log.warning("扫描设备失败: %s", exc)
         top = tk.Toplevel(self.root)
         top.title(t("device.select.title"))
         top.transient(self.root)
-        ttk.Label(top, text=t("device.select.hint")).pack(anchor="w", padx=8, pady=4)
-        listbox = tk.Listbox(top, width=52, height=10)
-        listbox.pack(padx=8, pady=4)
+        top.geometry("720x430")
+        top.minsize(620, 360)
+        summary = device_catalog.supported_summary()
+        ttk.Label(top, text="%s  （%s %d / %s %d）" % (
+            t("device.select.hint"), t("device.detected"), len(devices),
+            t("device.supported"), summary["total"]),
+            wraplength=680).pack(anchor="w", padx=10, pady=(8, 4))
+        columns = ("model", "driver", "iface", "band")
+        tree = ttk.Treeview(top, columns=columns, show="headings", height=11)
+        for col, title, width in (("model", t("device.model"), 320),
+                                  ("driver", t("device.driver"), 110),
+                                  ("iface", t("device.interface"), 90),
+                                  ("band", t("device.band"), 170)):
+            tree.heading(col, text=title)
+            tree.column(col, width=width, anchor="w", stretch=(col == "model"))
         for info in devices:
-            listbox.insert("end", info.label())
+            tree.insert("", "end", values=(info.label(), info.driver or "-",
+                                           "TCP" if info.interface == "network" else
+                                           ("模拟" if info.mock else "USB"),
+                                           info.band_text()))
+        tree.pack(fill="both", expand=True, padx=10, pady=4)
+        if devices:
+            tree.selection_set(tree.get_children()[0])
         chosen = {}
 
-        def _ok():
-            sel = listbox.curselection()
-            if sel:
-                chosen["info"] = devices[sel[0]]
+        def _connect():
+            sel = tree.selection()
+            if not sel:
+                return
+            index = tree.index(sel[0])
+            chosen["info"] = devices[index]
             top.destroy()
 
-        ttk.Button(top, text=t("btn.connect"), command=_ok, width=10).pack(pady=6)
+        def _refresh():
+            top.destroy()
+            self.choose_device()
+
+        def _network():
+            info = self._network_device_dialog(top)
+            if info is not None:
+                chosen["info"] = info
+                top.destroy()
+
+        def _mock():
+            chosen["info"] = device_catalog.mock_device()
+            top.destroy()
+
+        tree.bind("<Double-1>", lambda e: _connect())
+        tree.bind("<Return>", lambda e: _connect())
+        buttons = ttk.Frame(top)
+        buttons.pack(fill="x", padx=10, pady=(0, 10))
+        ttk.Button(buttons, text=t("btn.connect"), command=_connect,
+                   padding=(16, 7), style="Accent.TButton").pack(side="left")
+        ttk.Button(buttons, text=t("btn.rescan"), command=_refresh,
+                   padding=(12, 7)).pack(side="left", padx=6)
+        ttk.Button(buttons, text=t("btn.network"), command=_network,
+                   padding=(12, 7)).pack(side="left")
+        ttk.Button(buttons, text=t("btn.mock"), command=_mock,
+                   padding=(12, 7)).pack(side="left", padx=6)
+        ttk.Button(buttons, text=t("btn.cancel"), command=top.destroy,
+                   padding=(12, 7)).pack(side="right")
         top.grab_set()
         self.root.wait_window(top)
         info = chosen.get("info")
@@ -445,6 +783,49 @@ class MainWindow:
             return None
         self.open_device(info)
         return info
+
+    def _network_device_dialog(self, parent):
+        """手动添加一台 rtl_tcp 网络设备：把任意远端无线电接进本软件。"""
+        top = tk.Toplevel(parent)
+        top.title(t("device.network.title"))
+        top.transient(parent)
+        top.resizable(False, False)
+        last_host = self.config.get("device.network_host", "127.0.0.1") or "127.0.0.1"
+        last_port = str(self.config.get("device.network_port", 1234) or 1234)
+        host_var = tk.StringVar(value=last_host)
+        port_var = tk.StringVar(value=last_port)
+        ttk.Label(top, text=t("device.network.hint"), wraplength=380).pack(anchor="w", padx=12, pady=(10, 6))
+        form = ttk.Frame(top)
+        form.pack(fill="x", padx=12)
+        ttk.Label(form, text=t("device.network.host")).grid(row=0, column=0, sticky="w", pady=4)
+        ttk.Entry(form, textvariable=host_var, width=24).grid(row=0, column=1, sticky="w", padx=6, ipady=3)
+        ttk.Label(form, text=t("device.network.port")).grid(row=1, column=0, sticky="w", pady=4)
+        ttk.Entry(form, textvariable=port_var, width=10).grid(row=1, column=1, sticky="w", padx=6, ipady=3)
+        result = {}
+
+        def _ok():
+            host = (host_var.get() or "").strip()
+            if not host:
+                messagebox.showwarning(t("common.error"), t("device.network.host_required"), parent=top)
+                return
+            try:
+                port = int(port_var.get())
+            except ValueError:
+                messagebox.showwarning(t("common.error"), t("device.network.port_invalid"), parent=top)
+                return
+            result["info"] = device_catalog.network_device(host, port)
+            self.config.update({"device.network_host": host, "device.network_port": port})
+            self.config.save()
+            top.destroy()
+
+        bar = ttk.Frame(top)
+        bar.pack(fill="x", padx=12, pady=10)
+        ttk.Button(bar, text=t("btn.connect"), command=_ok, padding=(16, 7),
+                   style="Accent.TButton").pack(side="left")
+        ttk.Button(bar, text=t("btn.cancel"), command=top.destroy, padding=(12, 7)).pack(side="right")
+        top.grab_set()
+        top.wait_window(top)
+        return result.get("info")
 
     def open_device(self, info):
         ok = self.controller.open_device(info)

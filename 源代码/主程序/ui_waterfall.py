@@ -55,9 +55,43 @@ class WaterfallView(ttk.Frame):
         self.ax.set_yticks([])
         self.ax.set_xlabel(t("label.frequency_mhz"))
         self.canvas = embed_canvas(self.figure, self)
-        self.canvas.get_tk_widget().pack(fill="both", expand=True)
+        widget = self.canvas.get_tk_widget()
+        widget.pack(fill="both", expand=True)
+        widget.configure(highlightthickness=0)
+        try:
+            self.canvas.set_background("#1e1f22")
+        except Exception:
+            pass
         self.canvas.mpl_connect("button_press_event", self._on_click)
+        self._resize_job = None
+        widget.bind("<Configure>", self._on_resize, "+")
         self._blank()
+
+    def _on_resize(self, _event=None):
+        """尺寸变化后补一次重绘，防止画布边缘留白。"""
+        if self._resize_job is not None:
+            try:
+                self.after_cancel(self._resize_job)
+            except Exception:
+                pass
+        self._resize_job = self.after(120, self._do_resize)
+
+    def _do_resize(self):
+        self._resize_job = None
+        self._sync_figure_size()
+        self.canvas.draw_idle()
+
+    def _sync_figure_size(self):
+        """把图幅按控件真实像素重算，保证瀑布图铺满、不出现小方块或边缘留白。"""
+        widget = self.canvas.get_tk_widget()
+        w = max(120, widget.winfo_width())
+        h = max(80, widget.winfo_height())
+        dpi = float(self.figure.get_dpi() or 96)
+        try:
+            self.figure.set_size_inches(w / dpi, h / dpi, forward=False)
+            self.figure.subplots_adjust(left=0.055, right=0.93, top=0.98, bottom=0.16)
+        except Exception:
+            pass
 
     def _blank(self):
         """绘制初始终占位图，避免空白区域没有色标。"""

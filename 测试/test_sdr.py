@@ -21,9 +21,9 @@ from sdr驱动.source_base import SdrError  # noqa: E402
 
 class ScannerCase(unittest.TestCase):
     def test_device_database_size(self):
-        """支持设备数量必须与 README 表格一致（20 型）。"""
+        """支持设备数量必须与 README 表格一致（32 款内置型号）。"""
         self.assertEqual(len(device_scanner.DEVICE_DB), device_scanner.SUPPORTED_DEVICE_COUNT)
-        self.assertEqual(device_scanner.SUPPORTED_DEVICE_COUNT, 20)
+        self.assertEqual(device_scanner.SUPPORTED_DEVICE_COUNT, 32)
 
     def test_identify_rtlsdr(self):
         info = device_scanner.identify(0x0BDA, 0x2838, "Generic RTL2832U")
@@ -33,6 +33,19 @@ class ScannerCase(unittest.TestCase):
     def test_identify_unknown(self):
         info = device_scanner.identify(0xDEAD, 0xBEEF, "Unknown")
         self.assertIsNone(info)
+
+    def test_identify_generic_fallback(self):
+        """库里没有的 VID/PID，只要产品名像 SDR 就应识别为通用设备。"""
+        info = device_scanner.identify_generic(0x1111, 0x2222, "MySDR Receiver")
+        self.assertIsNotNone(info)
+        self.assertEqual(info.driver, "auto")
+        self.assertEqual(device_scanner.identify_generic(0x1111, 0x2222, "USB Keyboard"), None)
+
+    def test_network_device(self):
+        dev = device_scanner.network_device("192.168.1.20", 1234)
+        self.assertEqual(dev.driver, "rtl_tcp")
+        self.assertEqual(dev.key, "rtl_tcp-192.168.1.20:1234")
+        self.assertEqual(dev.interface, "network")
 
     def test_mock_device_fields(self):
         dev = device_scanner.mock_device()
@@ -46,19 +59,22 @@ class ScannerCase(unittest.TestCase):
         self.assertTrue(any(d.mock for d in devices))
 
     def test_scan_without_mock(self):
+        """无真实硬件时不应凭空造出模拟设备，但仍保留固定的网络入口。"""
         devices = device_scanner.scan_devices(usb_entries=[], include_mock=False)
-        self.assertEqual(devices, [])
+        self.assertFalse(any(d.mock for d in devices))
+        self.assertTrue(all(d.driver == "rtl_tcp" for d in devices))
 
     def test_scan_with_fake_usb(self):
         entry = {"vid": 0x1D50, "pid": 0x6089, "product": "HackRF One", "serial": "X1"}
         devices = device_scanner.scan_devices(usb_entries=[entry], include_mock=False)
-        self.assertEqual(len(devices), 1)
-        self.assertIn("HackRF", devices[0].name)
+        real = [d for d in devices if d.driver != "rtl_tcp"]
+        self.assertEqual(len(real), 1)
+        self.assertIn("HackRF", real[0].name)
 
     def test_describe_environment(self):
         env = device_scanner.describe_environment()
-        self.assertEqual(env["device_count"], 20)
-        self.assertEqual(env["supports"], 20)
+        self.assertEqual(env["device_count"], 32)
+        self.assertEqual(env["supports"], 32)
         self.assertIn("platform", env)
 
 
